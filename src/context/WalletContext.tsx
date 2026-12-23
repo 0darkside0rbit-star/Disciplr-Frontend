@@ -3,8 +3,8 @@ import { defaultFreighterAdapter, type FreighterAdapter } from './freighterAdapt
 import { useBalancePolling } from './useBalancePolling';
 import { useWalletWatcher } from './useWalletWatcher';
 import { fetchUsdcBalance } from '../utils/horizon';
-import { clearDraft as clearCreateVaultDraft } from '../utils/createVaultDraft';
 import { signIn as authSignIn, signOut as authSignOut, clearTokens as clearAuthTokens } from '../services/authSession';
+import { clearLocalWalletData } from '../utils/localWalletData';
 import { logger } from '../utils/logger';
 import {
     recordWalletTelemetry,
@@ -573,9 +573,8 @@ export function WalletProvider({ children, adapter = defaultFreighterAdapter }: 
         connectStartTsRef.current = null;
         localStorage.setItem(WALLET_DISCONNECTED_KEY, 'true');
         persistDemoSession(false);
-        // The disconnecting wallet's Create Vault draft must not outlive the
-        // session, and must never be offered to whichever wallet connects next.
-        clearCreateVaultDraft(lastKnownAddressRef.current);
+        // Clear wallet-scoped local data for the disconnecting wallet.
+        clearLocalWalletData(lastKnownAddressRef.current);
         lastKnownAddressRef.current = null;
         lastKnownNetworkRef.current = null;
         void authSignOut();
