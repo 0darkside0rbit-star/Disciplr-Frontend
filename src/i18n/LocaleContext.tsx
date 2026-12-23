@@ -17,6 +17,11 @@ import {
   type LoadedCatalogs,
 } from './translate';
 import {
+  createCrossTabChannel,
+  type CrossTabChannel,
+  type CrossTabMessage,
+} from '../utils/crossTab';
+import {
   SUPPORTED_LOCALES,
   type Locale,
   type MessageKey,
@@ -165,6 +170,32 @@ export function LocaleProvider({
   const mountedRef = useRef(true);
   const loaderRef = useRef<CatalogLoader>(catalogLoader);
   loaderRef.current = catalogLoader;
+  const channelRef = useRef<CrossTabChannel<CrossTabMessage> | null>(null);
+
+  // Apply locale changes made in other tabs. The remote update never calls
+  // setLocale, so it cannot publish again.
+  useEffect(() => {
+    const channel = createCrossTabChannel<CrossTabMessage>('locale');
+    channelRef.current = channel;
+    const unsubscribe = channel.subscribe((message) => {
+      if (message.type !== 'locale:changed') return;
+      if (!isSupportedLocale(message.locale)) return;
+      const next = message.locale;
+      memoryLocale = next;
+      if (typeof document !== 'undefined') {
+        document.documentElement.lang = next;
+      }
+      setFormatLocale(next);
+      setLocaleState(next);
+    });
+    return () => {
+      unsubscribe();
+      channel.close();
+      if (channelRef.current === channel) {
+        channelRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -271,6 +302,7 @@ export function LocaleProvider({
       .catch(() => {
         // Ignore preload errors; selection will retry and log if needed.
       });
+    channelRef.current?.publish({ type: 'locale:changed', locale: next });
   }, []);
 
   const t = useCallback<TranslateFn>(
