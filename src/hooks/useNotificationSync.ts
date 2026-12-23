@@ -33,8 +33,13 @@ export function useNotificationSync(): void {
       const relevantVaults = vaults.filter((vault) =>
         vault.creatorAddress === address || vault.verifierAddress === address,
       );
-      const names = new Set(relevantVaults.map((vault) => vault.name));
-      const relevantActivity = activity.filter((item) => names.has(item.vault) || item.from === address || item.to === address);
+      // Vault names can be duplicated, so match activity by immutable vault IDs.
+      const ids = new Set(relevantVaults.map((vault) => vault.id));
+      const relevantActivity = activity.filter((item) =>
+        (typeof item.vaultId === "string" && ids.has(item.vaultId)) ||
+        item.from === address ||
+        item.to === address
+      );
       const built = buildNotifications(relevantActivity, relevantVaults, new Date(), { vaultOverrides });
       const persisted = loadNotificationState(address);
       const dismissed = new Set(persisted.dismissed);
