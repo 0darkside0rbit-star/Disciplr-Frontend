@@ -487,3 +487,123 @@ describe('VaultTransactions CSV export', () => {
     expect(status).toHaveAttribute('aria-live', 'polite');
   });
 });
+
+describe('VaultTransactions type and status filters', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.localStorage.clear();
+  });
+
+  const mixedTransactions: VaultTransaction[] = [
+    {
+      id: 'tx-1',
+      type: 'create',
+      status: 'confirmed',
+      hash: '0x11111111111111111111111111111111',
+      timestamp: '2026-01-01T10:00:00.000Z',
+      amount: 100,
+      fee: 0.1,
+    },
+    {
+      id: 'tx-2',
+      type: 'validate',
+      status: 'pending',
+      hash: '0x22222222222222222222222222222222',
+      timestamp: '2026-02-01T10:00:00.000Z',
+      amount: 200,
+      fee: 0.2,
+    },
+    {
+      id: 'tx-3',
+      type: 'release',
+      status: 'failed',
+      hash: '0x33333333333333333333333333333333',
+      timestamp: '2026-03-01T10:00:00.000Z',
+      amount: 300,
+      fee: 0.3,
+    },
+  ];
+
+  it('filters rows by ?type=release from the URL and updates totals and live count', async () => {
+    vi.spyOn(vaultService, 'getVault').mockResolvedValue(mockVault);
+    vi.spyOn(vaultService, 'getTransactions').mockResolvedValue(mixedTransactions);
+
+    renderVaultTransactions('1', '/vaults/1/transactions?type=release');
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Alpha Vault Transactions');
+    });
+
+    const rows = screen.getAllByTestId(/^vault-tx-/);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toHaveAttribute('data-testid', 'vault-tx-tx-3');
+
+    const typeSelect = screen.getByLabelText('Type') as HTMLSelectElement;
+    expect(typeSelect.value).toBe('release');
+
+    const summary = screen.getByLabelText('Transaction totals');
+    expect(within(summary).getByText('Filtered transactions')).toBeInTheDocument();
+    expect(within(summary).getByText('300.00 USDC')).toBeInTheDocument();
+
+    expect(screen.getByText('Showing 1 of 3 transactions')).toHaveAttribute('aria-live', 'polite');
+  });
+
+  it('ignores invalid ?type=bogus and shows all rows', async () => {
+    vi.spyOn(vaultService, 'getVault').mockResolvedValue(mockVault);
+    vi.spyOn(vaultService, 'getTransactions').mockResolvedValue(mixedTransactions);
+
+    renderVaultTransactions('1', '/vaults/1/transactions?type=bogus&status=nope');
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Alpha Vault Transactions');
+    });
+
+    expect(screen.getAllByTestId(/^vault-tx-/)).toHaveLength(3);
+    expect((screen.getByLabelText('Type') as HTMLSelectElement).value).toBe('all');
+    expect((screen.getByLabelText('Status') as HTMLSelectElement).value).toBe('all');
+  });
+
+  it('resets page to 1 when changing status filter from page 3', async () => {
+    const manyTransactions: VaultTransaction[] = Array.from({ length: 25 }, (_, i) => ({
+      id: `tx-${i + 1}`,
+      type: 'create' as const,
+      status: i < 15 ? ('confirmed' as const) : ('failed' as const),
+      hash: `0x${String(i + 1).padStart(32, '0')}`,
+      timestamp: new Date(Date.UTC(2026, 0, i + 1, 10, 0, 0)).toISOString(),
+      amount: 100,
+    }));
+
+    vi.spyOn(vaultService, 'getVault').mockResolvedValue(mockVault);
+    vi.spyOn(vaultService, 'getTransactions').mockResolvedValue(manyTransactions);
+
+    renderVaultTransactions('1', '/vaults/1/transactions?page=3');
+
+    await waitFor(() => {
+      expect(screen.getByText('Page 3 of 3')).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'confirmed' } });
+
+    expect(screen.getByText('Page 1 of 2')).toBeInTheDocument();
+    expect(screen.getAllByTestId(/^vault-tx-/)).toHaveLength(DEFAULT_VALIDATION_HISTORY_PAGE_SIZE);
+  });
+
+  it('shows filtered empty state when nothing matches and clears filters on button click', async () => {
+    vi.spyOn(vaultService, 'getVault').mockResolvedValue(mockVault);
+    vi.spyOn(vaultService, 'getTransactions').mockResolvedValue(mixedTransactions);
+
+    renderVaultTransactions('1', '/vaults/1/transactions?type=redirect');
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Alpha Vault Transactions');
+    });
+
+    expect(screen.getByText('No transactions match these filters.')).toBeInTheDocument();
+    expect(screen.queryByText('No transactions found for this vault.')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+
+    expect(screen.getAllByTestId(/^vault-tx-/)).toHaveLength(3);
+    expect((screen.getByLabelText('Type') as HTMLSelectElement).value).toBe('all');
+  });
+});
