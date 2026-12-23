@@ -23,9 +23,10 @@ import {
   toBackendNetworkId,
 } from "../utils/networkMismatch";
 import { isDemoModeActive } from "./demoMode";
+import { env } from "../config/env";
 
 export const getRawApiBase = (): string | null => {
-  const raw = (import.meta.env?.VITE_API as string | undefined)?.trim();
+  const raw = env.apiBase?.trim();
   return raw ? raw.replace(/\/+$/, "") : null;
 };
 
