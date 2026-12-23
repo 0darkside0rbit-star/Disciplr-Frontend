@@ -4,6 +4,7 @@ import { useBalancePolling } from './useBalancePolling';
 import { useWalletWatcher } from './useWalletWatcher';
 import { fetchUsdcBalance } from '../utils/horizon';
 import { clearDraft as clearCreateVaultDraft } from '../utils/createVaultDraft';
+import { signIn as authSignIn, signOut as authSignOut, clearTokens as clearAuthTokens } from '../services/authSession';
 import { logger } from '../utils/logger';
 import {
     recordWalletTelemetry,
@@ -315,6 +316,11 @@ export function WalletProvider({ children, adapter = defaultFreighterAdapter }: 
             lastKnownNetworkRef.current = activeNetwork;
             dispatch({ type: 'CONNECT_SUCCESS', payload: { address: pubKey, network: activeNetwork } });
             await fetchNetworkAndBalance(pubKey, seq, activeNetwork);
+            if (!demoModeRef.current) {
+                void authSignIn(pubKey).catch(() => {
+                    // Leave session anonymous on auth failure; protected API calls will 401.
+                });
+            }
         } catch (err) {
             if (seq !== operationSeqRef.current || demoModeRef.current) return;
             logger.error('Check connection error', err);
@@ -358,6 +364,14 @@ export function WalletProvider({ children, adapter = defaultFreighterAdapter }: 
 
         void fetchNetworkAndBalance(address, undefined, activeNetwork);
     }, [fetchNetworkAndBalance]);
+                // Best-effort logout + wipe tokens for the previous session before switching.
+                void authSignOut();
+                // Re-bind session for the new address (demo mode never calls /auth/*).
+                if (!demoModeRef.current) {
+                    void authSignIn(address).catch(() => {
+                        // sign-in failure leaves session anonymous; API calls will surface 401.
+                    });
+                }
 
     useWalletWatcher({
         enabled: !!state.address && !state.isDemo,
@@ -440,6 +454,11 @@ export function WalletProvider({ children, adapter = defaultFreighterAdapter }: 
 
                 dispatch({ type: 'CONNECT_SUCCESS', payload: { address: pubKey, network: activeNetwork } });
                 await fetchNetworkAndBalance(pubKey, seq, activeNetwork);
+                if (!demoModeRef.current) {
+                    void authSignIn(pubKey).catch(() => {
+                        // Leave session anonymous on auth failure; protected API calls will 401.
+                    });
+                }
                 recordWalletTelemetry({
                     event: 'wallet.connect.success',
                     ts: Date.now(),
@@ -559,6 +578,7 @@ export function WalletProvider({ children, adapter = defaultFreighterAdapter }: 
         clearCreateVaultDraft(lastKnownAddressRef.current);
         lastKnownAddressRef.current = null;
         lastKnownNetworkRef.current = null;
+        void authSignOut();
         dispatch({ type: 'DISCONNECT' });
     }, []);
 
@@ -579,6 +599,7 @@ export function WalletProvider({ children, adapter = defaultFreighterAdapter }: 
 
     const resetDemo = useCallback(() => {
         resetDemoStore();
+        clearAuthTokens();
         // Trigger re-render or notification if needed
         if (demoModeRef.current) {
             dispatch({ type: 'DEMO_CONNECT' });
