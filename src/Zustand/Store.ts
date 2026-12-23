@@ -17,7 +17,12 @@ export type NotificationItem = Notification;
 
 type notificationsType = {
   notification: NotificationItem[];
+  nextCursor: string | null;
+  isLoadingMore: boolean;
+  loadMore: (() => Promise<void>) | null;
   setNotification: (value: NotificationItem[]) => void;
+  setPagination: (nextCursor: string | null, loadMore: (() => Promise<void>) | null) => void;
+  setIsLoadingMore: (loading: boolean) => void;
   markRead: (id: string) => void;
   markAllRead: () => void;
   dismiss: (id: string) => void;
@@ -39,6 +44,9 @@ const isList = (value: unknown): value is NotificationItem[] =>
 
 export const useNotification = create<notificationsType>((set) => ({
   notification: [],
+  nextCursor: null,
+  isLoadingMore: false,
+  loadMore: null,
   setNotification: (value: NotificationItem[]) =>
     set((state) => {
       // Validation boundary: only arrays are accepted, and non-object entries
@@ -47,6 +55,10 @@ export const useNotification = create<notificationsType>((set) => ({
       if (!Array.isArray(value)) return state;
       return { notification: value.filter(isRecord) };
     }),
+  setPagination: (nextCursor, loadMore) =>
+    set(() => ({ nextCursor, loadMore })),
+  setIsLoadingMore: (isLoadingMore) =>
+    set(() => ({ isLoadingMore })),
   markRead: (id: string) =>
     set((state) => {
       if (!isList(state.notification)) return state;
