@@ -8,6 +8,7 @@ import { computeVerifierMetrics, CRITICAL_DAYS_THRESHOLD } from '../utils/verifi
 import { getDecisionUndoMs, useVerifierStore, type ValidationDecisionOutcome } from '../Zustand/Store';
 import { useOnRecovered } from '../hooks/useOnRecovered';
 import { StatusChip } from '../components/StatusChip';
+import { Skeleton } from '../components/Skeleton';
 import { filterPending } from '../utils/filterPending';
 import { sortPending, type PendingSortKey, type SortDirection } from '../utils/sortPending';
 import {
@@ -60,6 +61,8 @@ export default function PendingValidations() {
   const navigate = useNavigate();
   const pendingValidations = useVerifierStore((state) => state.pendingValidations);
   const validationHistory = useVerifierStore((state) => state.validationHistory);
+  const queueStatus = useVerifierStore((state) => state.queueStatus) ?? 'ready';
+  const queueError = useVerifierStore((state) => state.queueError) ?? null;
   const batchApprove = useVerifierStore((state) => state.batchApprove);
   const batchReject = useVerifierStore((state) => state.batchReject);
   const loadQueue = useVerifierStore((state) => state.loadQueue);
@@ -72,6 +75,8 @@ export default function PendingValidations() {
     window.addEventListener('pagehide', flush);
     return () => window.removeEventListener('pagehide', flush);
   }, [flushDecisions]);
+
+  const isQueueLoading = queueStatus === 'idle' || queueStatus === 'loading';
 
   useEffect(() => {
     void loadQueue();
@@ -395,23 +400,58 @@ export default function PendingValidations() {
         </div>
       </section>
 
+      {queueStatus === 'error' && queueError && (
+        <div
+          role="alert"
+          className="p-4 rounded-lg flex flex-wrap items-center justify-between gap-3 text-sm font-medium"
+          style={{
+            background: 'var(--danger-transparent, rgba(239, 68, 68, 0.1))',
+            color: 'var(--danger, #ef4444)',
+            border: '1px solid var(--danger, #ef4444)',
+          }}
+        >
+          <span>{queueError}</span>
+          <button
+            type="button"
+            onClick={() => {
+              void loadQueue({ force: true });
+            }}
+            className="px-3 py-1.5 rounded text-sm font-medium transition cursor-pointer"
+            style={{
+              background: 'var(--danger, #ef4444)',
+              color: 'white',
+              border: 'none',
+            }}
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
       <section className="border rounded-lg shadow-sm overflow-x-auto max-w-full relative" style={{ background: 'var(--bg)', borderColor: 'var(--border)' }}>
-        {sortedValidations.length === 0 ? (
-          <div className="p-12 text-center" style={{ color: 'var(--muted)' }}>
-            {pendingValidations.length === 0 ? (
-              <>
+        {isQueueLoading && pendingValidations.length === 0 ? (
+          <div className="p-6 flex flex-col gap-4" aria-label="Loading pending validations">
+            <Skeleton height={40} width="100%" ariaLabel="Loading queue header" />
+            <Skeleton height={56} width="100%" ariaLabel="Loading queue row 1" />
+            <Skeleton height={56} width="100%" ariaLabel="Loading queue row 2" />
+            <Skeleton height={56} width="100%" ariaLabel="Loading queue row 3" />
+          </div>
+        ) : sortedValidations.length === 0 ? (
+          pendingValidations.length === 0 ? (
+            queueStatus === 'ready' ? (
+              <div className="p-12 text-center" style={{ color: 'var(--muted)' }}>
                 <Text role="body" as="h3">All caught up!</Text>
                 <Text role="body" as="p" className="mt-2">There are no pending validations in your queue.</Text>
-              </>
-            ) : (
-              <>
-                <Text role="body" as="h3">No results found</Text>
-                <Text role="body" as="p" className="mt-2">
-                  No validations match your search filters. Try adjusting your search or milestone selection.
-                </Text>
-              </>
-            )}
-          </div>
+              </div>
+            ) : null
+          ) : (
+            <div className="p-12 text-center" style={{ color: 'var(--muted)' }}>
+              <Text role="body" as="h3">No results found</Text>
+              <Text role="body" as="p" className="mt-2">
+                No validations match your search filters. Try adjusting your search or milestone selection.
+              </Text>
+            </div>
+          )
         ) : (
           <table className="w-full text-left border-collapse" aria-label="Pending Validations">
             <thead>

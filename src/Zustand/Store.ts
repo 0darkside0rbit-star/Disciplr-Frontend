@@ -152,7 +152,12 @@ export type PendingDecision = {
   paused: boolean;
 };
 
+export type QueueStatus = 'idle' | 'loading' | 'ready' | 'error';
+
 type QueueLoadOptions = { force?: boolean };
+
+const QUEUE_LOAD_ERROR_MESSAGE =
+  'Unable to load the verifier queue. Please try again.';
 
 type VerifierStoreType = {
   pendingValidations: ValidationTask[];
@@ -172,8 +177,28 @@ type VerifierStoreType = {
   flushDecisions: () => Promise<void>;
   pauseDecision: (decisionId: string) => void;
   resumeDecision: (decisionId: string) => void;
+  queueStatus: QueueStatus;
+  queueError: string | null;
   loadQueue: (options?: QueueLoadOptions) => Promise<void>;
 };
+
+export function getInitialVerifierQueueState(): Pick<
+  VerifierStoreType,
+  'pendingValidations' | 'queueStatus' | 'queueError'
+> {
+  if (isApiEnabled()) {
+    return {
+      pendingValidations: [],
+      queueStatus: 'idle',
+      queueError: null,
+    };
+  }
+  return {
+    pendingValidations: initialPending,
+    queueStatus: 'ready',
+    queueError: null,
+  };
+}
 
 // Mock initial data lives in src/fixtures/validations.ts (imported at top).
 
@@ -465,7 +490,7 @@ export const useVerifierStore = create<VerifierStoreType>((set, get) => {
   }
 
   return {
-    pendingValidations: initialPending,
+    ...getInitialVerifierQueueState(),
     validationHistory: initialHistory,
     pendingDecisions: {},
 
@@ -510,19 +535,28 @@ export const useVerifierStore = create<VerifierStoreType>((set, get) => {
     },
 
     loadQueue: async (options) => {
-      if (!isApiEnabled()) return;
+      if (!isApiEnabled()) {
+        if (get().queueStatus !== 'ready' || get().queueError !== null) {
+          set({ queueStatus: 'ready', queueError: null });
+        }
+        return;
+      }
+      set((state) => ({
+        pendingValidations:
+          state.queueStatus === 'idle' || state.pendingValidations === initialPending
+            ? []
+            : state.pendingValidations,
+        queueStatus: 'loading',
+        queueError: null,
+      }));
       try {
         const tasks = await listPendingValidations(options);
-        // Keep optimistically-decided tasks out of the queue while their
-        // undo window is still open.
-        const pendingIds = new Set(
-          Object.values(get().pendingDecisions).flatMap((pending) => pending.taskIds),
-        );
-        set({ pendingValidations: tasks.filter((task) => !pendingIds.has(task.id)) });
+        set({ pendingValidations: tasks, queueStatus: 'ready', queueError: null });
       } catch (error) {
         logger.warn('[useVerifierStore] Unable to load verifier queue from API.', {
           error: errorMessage(error),
         });
+        set({ queueStatus: 'error', queueError: QUEUE_LOAD_ERROR_MESSAGE });
       }
     },
   };
